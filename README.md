@@ -2,9 +2,21 @@
 
 **Chenyu Zhang and Alan Morelos** · Harvard COMPSCI 2620 final project · Spring 2025 · [SEAS Design Fair poster](https://github.com/user-attachments/files/19949133/CHENYUZHANG_CS2620.PDF)
 
-A digest can read beautifully and still be missing half the articles assigned to it. DAWN separates collection and summarization so that a failure in one stage can be investigated independently of the quality of the writing.
+Suppose a news digest requests three articles, gets three results and summarizes only two. Where did the missing article go?
 
-The motivating use case was a fast-moving stream of AI news. A single story can appear on several sites, while the same worker may also receive a task twice. Those are different duplication problems. Comparing article content can help identify related coverage. Comparing task identifiers can help identify a repeated delivery. A reliable digest needs to keep these two decisions separate.
+Alan Morelos and I built DAWN to investigate how distributed workers can collect fast-moving AI news and turn it into a digest. One design decision matters long before summarization. A worker retry can deliver the same task twice, while two different sites can cover the same story. Task IDs help track repeated deliveries. Deciding whether two articles add distinct information requires looking at the content.
+
+## One timeout, three result slots
+
+In the [crawler leader](server-crawler/crawler_leader.py), each URL receives a task ID. The leader waits up to roughly 60 seconds for the batch, then constructs a response entry for every requested ID. An unfinished task can therefore leave a URL in the response with an empty Markdown field.
+
+| Requested article | Illustrative state at the deadline | What a reader of the response could see |
+|---|---|---|
+| A | Completed | URL and article text |
+| B | Still running | Original URL and empty text |
+| C | Completed | URL and article text |
+
+This walkthrough follows the code. It explains why I would track usable articles and outstanding task IDs separately from response length. An empty result alone cannot tell the operator whether to retry, inspect a failed extraction or accept that the page had no usable text.
 
 ## Trace one article
 
@@ -31,7 +43,8 @@ The [nonreplicated summarizer](server-summarizer-no-replication-implementation/m
 
 Consider a batch with article IDs A, B and C. Suppose a worker finishes B just as it loses contact with the leader. A retry could produce two copies, while assuming success could leave B missing. A useful experiment would record assigned, completed and delivered IDs before and after that interruption. Count missing and duplicate items separately, then compare recovery time with the single-service implementation. This is a proposed test case. Failover has yet to be measured.
 
-## Local inspection and service setup
+<details>
+<summary>Inspect the services and reconstruct the local setup</summary>
 
 ```sh
 python3 -m compileall -q server-crawler server-summarizer
@@ -40,5 +53,7 @@ python3 -m compileall -q server-crawler server-summarizer
 Both service trees passed this syntax check. It launches no nodes. For a full local reconstruction, use separate Python environments for the [crawler](server-crawler/requirements.txt) and [summarizer](server-summarizer/requirements.txt). Inspect the two service configurations before starting the primary, backup leaders and workers in separate terminals. The client has its own dependency tree and runs from `client` with `npm ci` followed by `npm start`.
 
 The [archived runbook](https://github.com/thechenyuzhang/dawn/blob/4aaa38e0ff89f68778ff93eea3244f256efbbb22/README.md) preserves launch commands, ports and original UI captures. The multi-process path can contact external services and send messages. Use local fixtures and isolated destinations for a controlled test. The syntax check establishes neither delivery guarantees nor summary quality.
+
+</details>
 
 [Chenyu Zhang](https://www.chenyuzhang.com/) · [More projects](https://www.chenyuzhang.com/#home)
